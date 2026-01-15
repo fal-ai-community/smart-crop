@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useRef, useCallback, useEffect } from "react";
+import { fal } from "@fal-ai/client";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Input } from "@/components/ui/input";
@@ -593,26 +594,25 @@ export default function FocalCropper() {
     setCroppedImage(null);
 
     try {
-      const response = await fetch("/api/focal-point", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "x-fal-key": apiKey,
+      // Configure fal with user's API key
+      fal.config({ credentials: apiKey });
+
+      // Convert base64 to blob and upload to fal storage
+      const response = await fetch(image);
+      const blob = await response.blob();
+      const file = new File([blob], "image.jpg", { type: blob.type });
+      const imageUrl = await fal.storage.upload(file);
+
+      // Call focal point detection
+      const result = await fal.subscribe("fal-ai/moondream3-preview/point", {
+        input: {
+          image_url: imageUrl,
+          prompt: "focal point",
+          preview: true,
         },
-        body: JSON.stringify({ image_url: image }),
       });
 
-      if (!response.ok) {
-        const data = await response.json();
-        if (response.status === 401) {
-          setError("Invalid API key. Please check your key and try again.");
-          setShowApiKeyModal(true);
-          return;
-        }
-        throw new Error(data.error || "Failed to detect focal point");
-      }
-
-      const data = await response.json();
+      const data = result.data as { points?: Array<{ x: number; y: number }> };
 
       if (data.points && data.points.length > 0) {
         const point = { x: data.points[0].x, y: data.points[0].y };
@@ -622,7 +622,13 @@ export default function FocalCropper() {
         setError("No focal point detected");
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "An error occurred");
+      const message = err instanceof Error ? err.message : "An error occurred";
+      if (message.includes("401") || message.includes("unauthorized") || message.includes("Unauthorized")) {
+        setError("Invalid API key. Please check your key and try again.");
+        setShowApiKeyModal(true);
+      } else {
+        setError(message);
+      }
     } finally {
       setLoading(false);
     }
